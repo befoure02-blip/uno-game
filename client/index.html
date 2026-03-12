@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UNO Online</title>
+    <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --card-width: 80px;
+            --card-height: 120px;
+            --red: #ff4757;
+            --blue: #1e90ff;
+            --green: #2ed573;
+            --yellow: #ffa502;
+            --black: #2f3542;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: white;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .screen.active { 
+            display: flex; 
+        }
+
+        h1 {
+            font-size: 3em;
+            margin-bottom: 30px;
+            text-shadow: 0 0 20px rgba(46, 213, 115, 0.5);
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .auth-box, .lobby-box {
+            background: rgba(255,255,255,0.1);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            max-width: 400px;
+            width: 100%;
+        }
+
+        h2 {
+            margin-bottom: 20px;
+            color: #2ed573;
+        }
+
+        input {
+            padding: 12px;
+            border-radius: 8px;
+            border: 2px solid rgba(255,255,255,0.1);
+            margin: 10px 0;
+            width: 100%;
+            background: rgba(255,255,255,0.1);
+            color: white;
+            font-size: 16px;
+            transition: all 0.3s;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: #2ed573;
+            background: rgba(255,255,255,0.15);
+        }
+
+        input::placeholder {
+            color: rgba(255,255,255,0.5);
+        }
+
+        button {
+            padding: 12px 24px;
+            background: var(--green);
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin: 10px 5px;
+            box-shadow: 0 4px 15px rgba(46, 213, 115, 0.3);
+        }
+
+        button:hover { 
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(46, 213, 115, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        button.secondary { 
+            background: var(--blue);
+            box-shadow: 0 4px 15px rgba(30, 144, 255, 0.3);
+        }
+
+        button.secondary:hover {
+            box-shadow: 0 6px 20px rgba(30, 144, 255, 0.4);
+        }
+
+        button:disabled { 
+            opacity: 0.5; 
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .top-nav {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            padding: 15px 30px;
+            display: none;
+            justify-content: space-between;
+            box-sizing: border-box;
+            z-index: 100;
+            background: rgba(0,0,0,0.3);
+            backdrop-filter: blur(10px);
+        }
+
+        .top-nav.visible {
+            display: flex;
+        }
+
+        #game-screen {
+            display: none;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 80px 20px 20px;
+            min-height: 100vh;
+        }
+        
+        #game-screen.active { 
+            display: flex; 
+        }
+
+        .player-area {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            padding: 15px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 15px;
+            min-height: 140px;
+            flex-wrap: wrap;
+        }
+
+        .center-table {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 60px;
+            position: relative;
+            padding: 20px;
+        }
+
+        .card {
+            width: var(--card-width);
+            height: var(--card-height);
+            border-radius: 12px;
+            background: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 36px;
+            font-weight: bold;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.4);
+            position: relative;
+            user-select: none;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .card:hover { 
+            transform: translateY(-15px) scale(1.05);
+            box-shadow: 0 12px 24px rgba(0,0,0,0.5);
+        }
+
+        .card.disabled { 
+            filter: brightness(0.6); 
+            cursor: not-allowed; 
+            transform: none;
+        }
+
+        .card.red { background: var(--red); color: white; border: 4px solid white; }
+        .card.blue { background: var(--blue); color: white; border: 4px solid white; }
+        .card.green { background: var(--green); color: white; border: 4px solid white; }
+        .card.yellow { background: var(--yellow); color: black; border: 4px solid white; }
+        .card.black { background: var(--black); color: white; border: 4px solid white; }
+        
+        .card-inner {
+            width: 80%;
+            height: 80%;
+            border: 2px solid rgba(255,255,255,0.5);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transform: rotate(-15deg);
+        }
+
+        .deck-pile {
+            background: var(--black);
+            color: white;
+            border: 3px solid white;
+            cursor: pointer;
+        }
+
+        .deck-pile:hover {
+            transform: scale(1.05);
+        }
+
+        .profile-modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: #2f3542;
+            padding: 30px;
+            border-radius: 15px;
+            display: none;
+            z-index: 200;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+        }
+        
+        .rating-list {
+            list-style: none;
+            padding: 0;
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 15px 0;
+        }
+
+        .rating-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            border-bottom: 1px solid #555;
+            transition: background 0.2s;
+        }
+
+        .rating-item:hover {
+            background: rgba(255,255,255,0.05);
+        }
+
+        .notification {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            padding: 15px 25px;
+            border-radius: 10px;
+            display: none;
+            z-index: 1000;
+            font-weight: 500;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            animation: slideIn 0.3s ease-out;
+        }
+
+        .notification.success {
+            background: var(--green);
+        }
+
+        .notification.error {
+            background: var(--red);
+        }
+
+        @keyframes slideIn { 
+            from { 
+                transform: translateX(400px);
+                opacity: 0;
+            } 
+            to { 
+                transform: translateX(0);
+                opacity: 1;
+            } 
+        }
+
+        .room-info {
+            margin-top: 20px;
+            padding: 20px;
+            background: rgba(46, 213, 115, 0.1);
+            border-radius: 10px;
+            border: 2px solid var(--green);
+        }
+
+        .turn-indicator {
+            text-align: center;
+            font-size: 1.5em;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+
+        .turn-indicator.my-turn {
+            background: rgba(46, 213, 115, 0.3);
+            color: #2ed573;
+        }
+
+        .turn-indicator.opponent-turn {
+            background: rgba(255, 71, 87, 0.3);
+            color: #ff4757;
+        }
+
+        .color-indicator {
+            position: absolute;
+            top: -40px;
+            font-weight: bold;
+            padding: 8px 16px;
+            border-radius: 20px;
+            background: rgba(0,0,0,0.5);
+        }
+
+        hr {
+            border: none;
+            border-top: 1px solid rgba(255,255,255,0.2);
+            margin: 20px 0;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        @media (max-width: 768px) {
+            h1 { font-size: 2em; }
+            .card { width: 60px; height: 90px; font-size: 28px; }
+            .auth-box, .lobby-box { padding: 30px 20px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Навигация -->
+    <div class="top-nav" id="top-nav">
+        <div id="user-display">
+            <span style="font-weight: bold;">👤 <span id="nav-username">Player</span></span>
+            <span style="margin: 0 15px;">|</span>
+            <span>🏆 Побед: <span id="nav-wins">0</span></span>
+        </div>
+        <div>
+            <button class="secondary" onclick="toggleProfile()"> Профиль</button>
+            <button class="secondary" onclick="logout()">🚪 Выход</button>
+        </div>
+    </div>
+
+    <!-- Экран входа -->
+    <div id="login-screen" class="screen active">
+        <h1>🎴 UNO ONLINE</h1>
+        <div class="auth-box">
+            <h2>Вход в игру</h2>
+            <input type="text" id="username-input" placeholder="Имя пользователя" autocomplete="username">
+            <input type="password" id="password-input" placeholder="Пароль" autocomplete="current-password">
+            <button onclick="login()" style="width: 100%; margin: 15px 0;">🎮 Войти / Регистрация</button>
+            <p style="margin-top: 15px; font-size: 0.9em; opacity: 0.7;">
+                Если аккаунта нет — он будет создан автоматически
+            </p>
+        </div>
+    </div>
+
+    <!-- Экран лобби -->
+    <div id="lobby-screen" class="screen">
+        <h1>🏠 ИГРОВОЕ ЛОББИ</h1>
+        <div class="lobby-box">
+            <h2>🎲 Создать комнату</h2>
+            <p style="margin: 10px 0; opacity: 0.8;">Создайте комнату и пригласите друзей</p>
+            <button onclick="createRoom()" style="width: 100%;">➕ Создать комнату</button>
+            
+            <hr>
+            
+            <h2>🔍 Присоединиться</h2>
+            <input type="text" id="room-id-input" placeholder="Введите ID комнаты">
+            <button class="secondary" onclick="joinRoom()" style="width: 100%;">🚀 Войти в комнату</button>
+            
+            <div id="room-status" class="room-info hidden">
+                <h3 style="margin-bottom: 10px;">📋 Информация о комнате</h3>
+                <p><strong>ID:</strong> <span id="current-room-id" style="color: #2ed573; font-family: monospace;">---</span></p>
+                <p><strong>Игроков:</strong> <span id="player-count">1</span>/4</p>
+                <p style="margin: 10px 0; color: #ffa502;">⏳ Ожидание игроков...</p>
+                <button id="start-btn" onclick="startGame()" disabled style="width: 100%; margin-top: 10px;">
+                    🎯 Начать игру
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Экран игры -->
+    <div id="game-screen">
+        <!-- Рука противника -->
+        <div style="text-align: center;">
+            <p style="margin-bottom: 10px; opacity: 0.8;">🤖 Противник</p>
+            <div class="player-area" id="opponent-hand"></div>
+        </div>
+
+        <!-- Центр стола -->
+        <div class="center-table">
+            <div style="text-align: center;">
+                <div class="card deck-pile" onclick="drawCard()">
+                    <div class="card-inner">UNO</div>
+                </div>
+                <p style="margin-top: 10px; font-size: 0.9em;">Взять карту</p>
+            </div>
+            
+            <div style="text-align: center;">
+                <div id="discard-pile"></div>
+                <p style="margin-top: 10px; font-size: 0.9em;">Сброс</p>
+            </div>
+            
+            <div class="color-indicator" id="color-indicator">
+                Цвет: <span id="current-color-text">---</span>
+            </div>
+        </div>
+
+        <!-- Индикатор хода -->
+        <div class="turn-indicator" id="turn-indicator">
+            Загрузка...
+        </div>
+
+        <!-- Рука игрока -->
+        <div style="text-align: center;">
+            <p style="margin-bottom: 10px; opacity: 0.8;"> Ваши карты</p>
+            <div class="player-area" id="player-hand"></div>
+        </div>
+    </div>
+
+    <!-- Модальное окно профиля -->
+    <div id="profile-modal" class="profile-modal">
+        <h2 style="text-align: center; margin-bottom: 20px;">👤 Профиль игрока</h2>
+        <div style="text-align: center; margin-bottom: 20px;">
+            <div style="width: 100px; height: 100px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 50%; margin: 0 auto 15px; display: flex; align-items: center; justify-content: center; font-size: 48px;">
+                🎮
+            </div>
+            <h3 id="profile-name">User</h3>
+            <p style="color: #2ed573; font-family: monospace;" id="profile-tag">#0000</p>
+            <p style="margin-top: 10px;">🏆 Побед: <strong id="profile-wins">0</strong></p>
+        </div>
+        
+        <h3 style="margin: 20px 0 10px;">🏆 Топ игроков</h3>
+        <ul class="rating-list" id="rating-list">
+            <li style="text-align: center; padding: 20px; opacity: 0.6;">Загрузка...</li>
+        </ul>
+        
+        <button onclick="toggleProfile()" style="width: 100%;">✖ Закрыть</button>
+    </div>
+
+    <!-- Уведомления -->
+    <div id="notification" class="notification"></div>
+
+    <script>
+        // ================== КОНФИГУРАЦИЯ ==================
+        const API_URL = 'http://localhost:3000/api';
+        const SOCKET_URL = 'http://localhost:3000';
+        
+        let socket = null;
+        let currentUser = null;
+        let currentRoomId = null;
+        let gameActive = false;
+        let myPlayerIndex = 0;
+
+        // ================== НАВИГАЦИЯ ==================
+        function showScreen(screenId) {
+            document.querySelectorAll('.screen').forEach(s => {
+                s.classList.remove('active');
+            });
+            
+            const target = document.getElementById(screenId);
+            target.classList.add('active');
+            
+            const nav = document.getElementById('top-nav');
+            if (screenId === 'login-screen') {
+                nav.classList.remove('visible');
+            } else {
+                nav.classList.add('visible');
+            }
+        }
+
+        function toggleProfile() {
+            const modal = document.getElementById('profile-modal');
+            const isVisible = modal.style.display === 'block';
+            modal.style.display = isVisible ? 'none' : 'block';
+            
+            if (!isVisible) {
+                loadRating();
+            }
+        }
+
+        function showNotification(message, type = 'success') {
+            const notif = document.getElementById('notification');
+            notif.textContent = message;
+            notif.className = 'notification ' + type;
+            notif.style.display = 'block';
+            
+            setTimeout(() => {
+                notif.style.display = 'none';
+            }, 3000);
+        }
+
+        // ================== ВСПОМОГАТЕЛЬНАЯ ФУНКЦИЯ ВХОДА ==================
+        function completeLogin(data) {
+            currentUser = data.user;
+            localStorage.setItem('uno_token', data.token);
+            localStorage.setItem('uno_user', JSON.stringify(currentUser));
+            
+            document.getElementById('nav-username').textContent = currentUser.username;
+            document.getElementById('nav-wins').textContent = currentUser.wins || 0;
+            document.getElementById('profile-name').textContent = currentUser.username;
+            document.getElementById('profile-tag').textContent = currentUser.tag || '#0000';
+            document.getElementById('profile-wins').textContent = currentUser.wins || 0;
+            
+            connectSocket(data.token);
+            showScreen('lobby-screen');
+            showNotification('✅ Добро пожаловать, ' + currentUser.username + '!', 'success');
+        }
+
+        // ================== АВТОРИЗАЦИЯ ==================
+        async function login() {
+            const username = document.getElementById('username-input').value.trim();
+            const password = document.getElementById('password-input').value || '123456';
+
+            if (!username) {
+                showNotification('⚠️ Введите имя пользователя!', 'error');
+                return;
+            }
+
+            try {
+                // Сначала пробуем войти
+                let response = await fetch(`${API_URL}/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                
+                let data = await response.json();
+
+                // Если вход успешен
+                if (data.success && data.user) {
+                    completeLogin(data);
+                    return;
+                }
+
+                // Если пользователь не найден или неверный пароль - пробуем зарегистрировать
+                if (response.status === 401 || data.error === 'Неверные данные') {
+                    const tag = '#' + Math.floor(Math.random() * 9000 + 1000);
+                    
+                    const registerResponse = await fetch(`${API_URL}/register`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username, tag, password })
+                    });
+                    
+                    const registerData = await registerResponse.json();
+                    
+                    if (registerData.success) {
+                        // После регистрации входим
+                        const loginResponse = await fetch(`${API_URL}/login`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ username, password })
+                        });
+                        
+                        const loginData = await loginResponse.json();
+                        
+                        if (loginData.success && loginData.user) {
+                            completeLogin(loginData);
+                        } else {
+                            showNotification('❌ Ошибка после регистрации', 'error');
+                        }
+                    } else {
+                        // Если регистрация не удалась (пользователь уже существует)
+                        showNotification('❌ Пользователь уже существует! Введите правильный пароль.', 'error');
+                    }
+                }
+                
+            } catch (error) {
+                console.error('Login error:', error);
+                showNotification('❌ Ошибка подключения к серверу', 'error');
+            }
+        }
+
+        function logout() {
+            if (socket) {
+                socket.disconnect();
+                socket = null;
+            }
+            currentUser = null;
+            currentRoomId = null;
+            gameActive = false;
+            localStorage.removeItem('uno_token');
+            localStorage.removeItem('uno_user');
+            
+            document.getElementById('username-input').value = '';
+            document.getElementById('password-input').value = '';
+            
+            showScreen('login-screen');
+            showNotification('👋 До свидания!', 'success');
+        }
+
+        function connectSocket(token) {
+            socket = io(SOCKET_URL, {
+                transports: ['websocket', 'polling'],
+                reconnection: true,
+                reconnectionAttempts: 5
+            });
+
+            socket.emit('auth', { token });
+
+            socket.on('auth-success', (data) => {
+                console.log('✅ Авторизован в сокете');
+            });
+
+            socket.on('auth-error', () => {
+                showNotification('❌ Ошибка авторизации', 'error');
+            });
+
+            socket.on('room-update', (data) => {
+                document.getElementById('player-count').textContent = data.players.length;
+                
+                if (data.players.length >= 2) {
+                    document.getElementById('start-btn').disabled = false;
+                    document.getElementById('start-btn').textContent = '🎯 Начать игру';
+                }
+            });
+
+            socket.on('game-start', (data) => {
+                gameActive = true;
+                renderGame(data.gameState);
+                showScreen('game-screen');
+                showNotification('🎮 Игра началась!', 'success');
+            });
+
+            socket.on('game-update', (data) => {
+                renderGame(data.gameState);
+            });
+
+            socket.on('game-end', (data) => {
+                gameActive = false;
+                const won = data.winner === currentUser.id;
+                
+                setTimeout(() => {
+                    alert(won ? '🎉 ПОЗДРАВЛЯЕМ! ВЫ ПОБЕДИЛИ!' : '😢 ВЫ ПРОИГРАЛИ');
+                    showScreen('lobby-screen');
+                }, 500);
+            });
+
+            socket.on('connect_error', (err) => {
+                console.error('Socket error:', err);
+                showNotification('⚠️ Ошибка подключения', 'error');
+            });
+        }
+
+        // ================== ЛОББИ ==================
+        async function createRoom() {
+            try {
+                const response = await fetch(`${API_URL}/create-room`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ hostId: currentUser.id })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentRoomId = data.roomId;
+                    document.getElementById('room-status').classList.remove('hidden');
+                    document.getElementById('current-room-id').textContent = data.roomId;
+                    
+                    socket.emit('join-room', { roomId: data.roomId, userId: currentUser.id });
+                    
+                    showNotification('✅ Комната создана! ID: ' + data.roomId, 'success');
+                } else {
+                    showNotification('❌ Ошибка: ' + data.error, 'error');
+                }
+            } catch (error) {
+                console.error('Create room error:', error);
+                showNotification('❌ Ошибка создания комнаты', 'error');
+            }
+        }
+
+        async function joinRoom() {
+            const roomId = document.getElementById('room-id-input').value.trim().toUpperCase();
+            
+            if (!roomId) {
+                showNotification('⚠️ Введите ID комнаты', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_URL}/join-room`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ roomId, userId: currentUser.id })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentRoomId = roomId;
+                    document.getElementById('room-status').classList.remove('hidden');
+                    document.getElementById('current-room-id').textContent = roomId;
+                    document.getElementById('player-count').textContent = data.room.players.length;
+                    
+                    socket.emit('join-room', { roomId, userId: currentUser.id });
+                    
+                    showNotification('✅ Присоединился к комнате!', 'success');
+                } else {
+                    showNotification('❌ Ошибка: ' + data.error, 'error');
+                }
+            } catch (error) {
+                console.error('Join room error:', error);
+                showNotification('❌ Ошибка подключения к комнате', 'error');
+            }
+        }
+
+        function startGame() {
+            if (!currentRoomId) {
+                showNotification('⚠️ Комната не создана', 'error');
+                return;
+            }
+            
+            socket.emit('start-game', { roomId: currentRoomId });
+            document.getElementById('start-btn').disabled = true;
+            document.getElementById('start-btn').textContent = '⏳ Игра начинается...';
+        }
+
+        // ================== ИГРА ==================
+        function renderGame(gameState) {
+            if (!gameState) return;
+
+            // Отображение руки противника
+            const opponentHand = document.getElementById('opponent-hand');
+            opponentHand.innerHTML = '';
+            const opponentCardsCount = gameState.players[1]?.hand.length || 0;
+            
+            for (let i = 0; i < opponentCardsCount; i++) {
+                const card = document.createElement('div');
+                card.className = 'card deck-pile';
+                card.style.width = '50px';
+                card.style.height = '75px';
+                card.style.marginRight = '-30px';
+                opponentHand.appendChild(card);
+            }
+
+            // Отображение сброса
+            const discardPile = document.getElementById('discard-pile');
+            discardPile.innerHTML = '';
+            const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+            
+            if (topCard) {
+                let displayCard = { ...topCard };
+                if (topCard.color === 'black') {
+                    displayCard.color = gameState.currentColor || 'red';
+                }
+                discardPile.appendChild(createCardElement(displayCard));
+            }
+
+            // Индикатор цвета
+            const colorText = document.getElementById('current-color-text');
+            colorText.textContent = gameState.currentColor ? 
+                gameState.currentColor.toUpperCase() : '---';
+            
+            const colorColors = {
+                'red': '#ff4757',
+                'blue': '#1e90ff',
+                'green': '#2ed573',
+                'yellow': '#ffa502'
+            };
+            colorText.style.color = colorColors[gameState.currentColor] || 'white';
+
+            // Отображение руки игрока
+            const playerHand = document.getElementById('player-hand');
+            playerHand.innerHTML = '';
+            
+            const myHand = gameState.players[0]?.hand || [];
+            const isMyTurn = gameState.currentPlayerIndex === 0;
+
+            myHand.forEach((card, index) => {
+                const cardEl = createCardElement(card);
+                
+                if (!isMyTurn || !isValidMove(card, gameState)) {
+                    cardEl.classList.add('disabled');
+                } else {
+                    cardEl.onclick = () => playCard(index);
+                }
+                
+                playerHand.appendChild(cardEl);
+            });
+
+            // Индикатор хода
+            const turnIndicator = document.getElementById('turn-indicator');
+            if (isMyTurn) {
+                turnIndicator.textContent = '🟢 ВАШ ХОД!';
+                turnIndicator.className = 'turn-indicator my-turn';
+            } else {
+                turnIndicator.textContent = '🔴 ХОД ПРОТИВНИКА';
+                turnIndicator.className = 'turn-indicator opponent-turn';
+            }
+        }
+
+        function createCardElement(card) {
+            const el = document.createElement('div');
+            el.className = `card ${card.color}`;
+            el.innerHTML = `<div class="card-inner">${card.val}</div>`;
+            return el;
+        }
+
+        function isValidMove(card, gameState) {
+            const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+            if (!topCard) return true;
+            
+            if (card.color === 'black') return true;
+            if (card.color === gameState.currentColor) return true;
+            if (card.val === topCard.val) return true;
+            
+            return false;
+        }
+
+        function playCard(index) {
+            if (!gameActive || !currentRoomId) return;
+            
+            const card = document.getElementById('player-hand').children[index];
+            if (card.classList.contains('disabled')) return;
+
+            const chosenColor = 'red';
+            
+            socket.emit('play-card', { 
+                roomId: currentRoomId, 
+                cardIndex: index,
+                chosenColor: chosenColor
+            });
+        }
+
+        function drawCard() {
+            if (!gameActive || !currentRoomId) return;
+            socket.emit('draw-card', { roomId: currentRoomId });
+        }
+
+        // ================== ПРОФИЛЬ И РЕЙТИНГ ==================
+        async function loadRating() {
+            const list = document.getElementById('rating-list');
+            list.innerHTML = '<li style="text-align: center; padding: 20px;">⏳ Загрузка...</li>';
+            
+            try {
+                const response = await fetch(`${API_URL}/top50`);
+                const top = await response.json();
+                
+                if (top.length === 0) {
+                    list.innerHTML = '<li style="text-align: center; padding: 20px; opacity: 0.6;">Пока нет игроков</li>';
+                    return;
+                }
+                
+                list.innerHTML = top.map((player, index) => {
+                    const medals = ['🥇', '🥈', ''];
+                    const medal = index < 3 ? medals[index] : `${index + 1}.`;
+                    const isCurrentUser = currentUser && player.username === currentUser.username;
+                    
+                    return `
+                        <li class="rating-item" style="${isCurrentUser ? 'background: rgba(46, 213, 115, 0.2);' : ''}">
+                            <span>${medal} ${player.username} ${player.tag || ''}</span>
+                            <span style="color: #2ed573; font-weight: bold;">🏆 ${player.wins || 0}</span>
+                        </li>
+                    `;
+                }).join('');
+                
+            } catch (error) {
+                console.error('Load rating error:', error);
+                list.innerHTML = '<li style="text-align: center; padding: 20px; color: #ff4757;">❌ Ошибка загрузки</li>';
+            }
+        }
+
+        // ================== ИНИЦИАЛИЗАЦИЯ ==================
+        window.addEventListener('load', () => {
+            const savedToken = localStorage.getItem('uno_token');
+            const savedUser = localStorage.getItem('uno_user');
+            
+            if (savedToken && savedUser) {
+                try {
+                    currentUser = JSON.parse(savedUser);
+                    document.getElementById('username-input').value = currentUser.username;
+                    document.getElementById('password-input').value = '123456';
+                    showNotification('💾 Найдена сохранённая сессия', 'success');
+                } catch (e) {
+                    console.error('Parse user error:', e);
+                }
+            }
+        });
+
+        document.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                if (document.getElementById('login-screen').classList.contains('active')) {
+                    login();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
